@@ -1,44 +1,44 @@
-# CrossPet Relay Quota: 通用自定义中转站余额查询插件
+# CrossPet Custom Quota: 通用自定义 API 额度查询插件
 
-为开源桌宠 [CrossPet](https://github.com/lokicorvus/crosspet) 添加**任意自定义中转站余额显示**能力，**无需修改或重新编译 `CrossPet.exe`**，升级 CrossPet 本体后一键恢复即可继续使用。
+为开源桌宠 [CrossPet](https://github.com/lokicorvus/crosspet) 添加**自定义 API 额度 / 余额查询与显示**能力，适用于 CrossPet 本体暂未内置的各类 AI 服务提供商（包括独立/小厂官方直连 API、模型聚合平台、自建网关以及第三方兼容中转站），**无需修改或重新编译 `CrossPet.exe`**，升级 CrossPet 本体后一键恢复即可继续使用。
 
-- 支持填写任意自定义 Base URL，兼容 **Sub2API**、**New-API / One-API**、**OpenAI Billing 兼容站**、**OpenRouter** 以及**自定义 JSON 路径**；
-- 支持同时挂载多个中转站，在 CrossPet 桌宠底栏实时展示余额，并在「设置 → 额度」提供各站独立开关；
-- 零额外本地端口、零前端密钥暴露，不消耗模型额度。
+- **任意自定义 Base URL**：内置常见余额协议适配器，并支持 `custom` 模式通过自定义接口路径、自定义请求头与 JSON 点路径解析任意厂商的余额接口；
+- **多服务商同时挂载**：支持一次配置多个 API 账号，在 CrossPet 桌宠底栏实时展示余额，并在「设置 → 额度」提供独立显隐开关；
+- **零额外本地端口、零前端密钥暴露**：仅后台守护进程读取凭据，前端只读取脱敏后的余额数字，不消耗模型额度。
 
 ---
 
 ## 目录结构
 
 ```text
-crosspet-relay-quota/
+crosspet-custom-quota/
 ├── daemon/
-│   ├── adapters.mjs                     # 多中转站余额接口适配器（auto/sub2api/newapi/openai-billing/openrouter/custom）
-│   └── relay-quota-daemon.mjs           # 零依赖 Node.js 轮询守护（支持 --once / --watch / --follow <进程名>）
+│   ├── adapters.mjs                      # 多协议额度接口适配器（auto/openrouter/sub2api/newapi/openai-billing/custom）
+│   └── custom-quota-daemon.mjs           # 零依赖 Node.js 轮询守护（支持 --once / --watch / --follow <进程名>）
 ├── crosspet-web/
-│   ├── relay-quota.js                   # CrossPet 桌宠底栏余额渲染外挂（存放于 %LOCALAPPDATA%\CrossPet\relay-quota\）
-│   └── relay-settings.js                # CrossPet「设置 → 额度」各站独立开关外挂
+│   ├── custom-quota.js                   # CrossPet 桌宠底栏额度渲染外挂（存放于 %LOCALAPPDATA%\CrossPet\custom-quota\）
+│   └── custom-quota-settings.js          # CrossPet「设置 → 额度」独立显隐开关外挂
 ├── config/
-│   └── relay-quota.config.example.json  # 多中转站配置模板
+│   └── custom-quota.config.example.json  # 多服务商配置模板
 ├── scripts/
-│   ├── install.ps1                      # Windows 一键安装 / CrossPet 升级后一键恢复补丁（PowerShell 5.1 兼容）
-│   └── uninstall.ps1                    # Windows 一键卸载并还原 HTML
+│   ├── install.ps1                       # Windows 一键安装 / CrossPet 升级后一键恢复补丁（PowerShell 5.1 兼容）
+│   └── uninstall.ps1                     # Windows 一键卸载并还原 HTML
 └── test/
-    └── adapters.test.mjs                # 适配器单元测试
+    └── adapters.test.mjs                 # 适配器单元测试
 ```
 
 ---
 
-## 支持的中转站类型（`type`）
+## 支持的接口协议（`type`）
 
-| `type` | 适用中转站 | 查询端点 | 说明 |
+| `type` | 适用服务类型 | 查询端点 | 说明 |
 | --- | --- | --- | --- |
-| `auto`（默认） | 绝大多数中转站 | 按顺序自动探测下面 4 种接口 | 推荐，填 `baseUrl` 和 Key 即可 |
-| `sub2api` | Sub2API 等兼容站 | `GET <baseUrl>/v1/usage` | 直接读取 `remaining` 与 `unit` |
-| `newapi` / `oneapi` | New-API / One-API 及其二开 | `GET <baseUrl>/api/usage/token/` | 按 `quotaPerUnit`（默认 `500000`）折算 |
-| `openai-billing` | OpenAI Billing 兼容中转 | `GET <baseUrl>/v1/dashboard/billing/subscription` + `usage` | 计算 `hard_limit_usd - total_usage/100` |
+| `auto`（默认） | 常见兼容接口 | 按顺序自动探测下述 4 种标准协议 | 填 `baseUrl` 和 Key 即可自动匹配 |
+| `custom` | 任意独立厂商 / 小厂官方 API / 自建接口 | 自定义 `endpoint` + `valuePath` | 支持 JSON 点路径取值、倍率换算（`divisor`）、自定义 `headers` 与币种 |
 | `openrouter` | OpenRouter | `GET <baseUrl>/api/v1/credits` | 计算 `total_credits - total_usage` |
-| `custom` | 任意自定义 JSON 接口 | 自定义 `endpoint` + `valuePath` | 支持点路径取值、倍率换算与自定义币种 |
+| `sub2api` | Sub2API 等兼容服务 | `GET <baseUrl>/v1/usage` | 直接读取 `remaining` 与 `unit` |
+| `newapi` / `oneapi` | New-API / One-API 及其二开网关 | `GET <baseUrl>/api/usage/token/` | 按 `quotaPerUnit`（默认 `500000`）折算 |
+| `openai-billing` | OpenAI Billing 兼容接口 | `GET <baseUrl>/v1/dashboard/billing/subscription` + `usage` | 计算 `hard_limit_usd - total_usage/100` |
 
 ---
 
@@ -57,26 +57,29 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 - `-SkipRestart`：安装完暂不自动重启 `CrossPet.exe`
 
 安装脚本会自动完成：
-1. 将 `relay-quota.js`、`relay-settings.js` 与 `daemon/` 复制到 `%LOCALAPPDATA%\CrossPet\relay-quota\`（持久化目录，CrossPet 升级不会删除）；
-2. 若尚无配置文件，自动生成 `%LOCALAPPDATA%\CrossPet\relay-quota.config.json` 模板；
+1. 将 `custom-quota.js`、`custom-quota-settings.js` 与 `daemon/` 复制到 `%LOCALAPPDATA%\CrossPet\custom-quota\`（持久化目录，CrossPet 升级不会删除）；
+2. 若尚无配置文件，自动生成 `%LOCALAPPDATA%\CrossPet\custom-quota.config.json` 模板；
 3. 在 CrossPet 的 `web\index.html` 与 `web\settings.html` 的 `</body>` 前各注入 1 行 `<script>` 标签（无 BOM UTF-8），不修改 `CrossPet.exe` 二进制。
 
-### 2. 配置你的中转站
+### 2. 配置自定义 API
 
-编辑 `%LOCALAPPDATA%\CrossPet\relay-quota.config.json`（参考 [`config/relay-quota.config.example.json`](./config/relay-quota.config.example.json)）：
+编辑 `%LOCALAPPDATA%\CrossPet\custom-quota.config.json`（参考 [`config/custom-quota.config.example.json`](./config/custom-quota.config.example.json)）：
 
 ```json
 {
   "pollIntervalSec": 60,
-  "relays": [
+  "providers": [
     {
-      "id": "my-relay",
-      "name": "MyRelay",
-      "baseUrl": "https://api.example.com",
-      "type": "auto",
-      "apiKeyEnv": "MY_RELAY_API_KEY",
+      "id": "my-provider",
+      "name": "MyProvider",
+      "baseUrl": "https://api.provider.example.com",
+      "type": "custom",
+      "endpoint": "/v1/user/balance",
+      "valuePath": "data.balance",
+      "divisor": 1,
+      "apiKeyEnv": "MY_PROVIDER_API_KEY",
       "currency": "CNY",
-      "lowThreshold": 1,
+      "lowThreshold": 5,
       "proxy": "direct"
     }
   ]
@@ -89,25 +92,27 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 - `credentialsYamlPath` + `credentialsYamlKey`：直接复用 DSH 的 `.credentials.yaml` `refs` 条目
 - `apiKey`：直接写入本地配置文件（仅存本机，勿提交到任何仓库）
 
-### 3. 启动余额查询
+若目标厂商不使用 `Authorization: Bearer <key>`，可在对应项中配置 `"headers": { "X-API-Key": "..." }` 覆盖认证头。
+
+### 3. 启动额度查询
 
 ```powershell
-# 单次测试查询（立刻输出各站余额并写入 state\relay-quota.json）
-node "%LOCALAPPDATA%\CrossPet\relay-quota\daemon\relay-quota-daemon.mjs" --once
+# 单次测试查询（立刻输出各项余额并写入 state\custom-quota.json）
+node "%LOCALAPPDATA%\CrossPet\custom-quota\daemon\custom-quota-daemon.mjs" --once
 
 # 后台常驻轮询（每 60 秒更新一次）
-node "%LOCALAPPDATA%\CrossPet\relay-quota\daemon\relay-quota-daemon.mjs" --watch
+node "%LOCALAPPDATA%\CrossPet\custom-quota\daemon\custom-quota-daemon.mjs" --watch
 
 # 跟随宿主进程（例如 CrossPet）同生共死
-node "%LOCALAPPDATA%\CrossPet\relay-quota\daemon\relay-quota-daemon.mjs" --watch --follow "CrossPet.exe"
+node "%LOCALAPPDATA%\CrossPet\custom-quota\daemon\custom-quota-daemon.mjs" --watch --follow "CrossPet.exe"
 ```
 
 ---
 
 ## 工作原理与安全性
 
-- **零额外本地端口**：CrossPet 原生将 `%LOCALAPPDATA%\CrossPet\` 映射为 `https://crosspet.data/` 并带 `Access-Control-Allow-Origin: https://crosspet.app`。守护进程将脱敏后的纯余额数字写入 `%LOCALAPPDATA%\CrossPet\state\relay-quota.json`，前端通过同源虚拟域名直接读取，零端口占用、零密钥暴露。
-- **跨窗口开关实时同步**：`settings.html` 与 `index.html` 同属 `https://crosspet.app`，设置页拨动各中转站开关后通过 `localStorage` 秒级联动桌宠显隐。
+- **零额外本地端口**：CrossPet 原生将 `%LOCALAPPDATA%\CrossPet\` 映射为 `https://crosspet.data/` 并带 `Access-Control-Allow-Origin: https://crosspet.app`。守护进程将脱敏后的纯余额数字写入 `%LOCALAPPDATA%\CrossPet\state\custom-quota.json`，前端通过同源虚拟域名直接读取，零端口占用、零密钥暴露。
+- **跨窗口开关实时同步**：`settings.html` 与 `index.html` 同属 `https://crosspet.app`，设置页拨动各 API 开关后通过 `localStorage` 秒级联动桌宠显隐。
 - **CrossPet 升级后恢复**：CrossPet 官方升级只会覆盖 `Programs\CrossPet\web\`，不会删除 `%LOCALAPPDATA%\CrossPet\` 中的配置与脚本；升级完成后重跑一次 `.\scripts\install.ps1` 即可恢复那 2 行 `<script>` 挂载。
 
 ---
@@ -118,7 +123,7 @@ node "%LOCALAPPDATA%\CrossPet\relay-quota\daemon\relay-quota-daemon.mjs" --watch
 powershell -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1
 ```
 
-默认仅移除 `index.html` / `settings.html` 的挂载行并清理插件文件，保留你的 `relay-quota.config.json`（如需彻底删除配置请加 `-RemoveConfig`）。
+默认仅移除 `index.html` / `settings.html` 的挂载行并清理插件文件，保留你的 `custom-quota.config.json`（如需彻底删除配置请加 `-RemoveConfig`）。
 
 ---
 

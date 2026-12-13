@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// CrossPet Relay Quota Daemon
-// Polls one or more custom AI API relays and writes sanitized balance data to CrossPet's state directory.
+// CrossPet Custom Quota Daemon
+// Polls one or more custom AI API endpoints (official, small-provider, self-hosted, or relay)
+// and writes sanitized balance data to CrossPet's state directory.
 // Zero external dependencies; never writes API keys to state files.
 
 import { execFile } from "node:child_process";
@@ -8,7 +9,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { queryRelayQuota } from "./adapters.mjs";
+import { queryProviderQuota } from "./adapters.mjs";
 
 const args = process.argv.slice(2);
 const runOnce = args.includes("--once");
@@ -53,23 +54,23 @@ function resolveKeyFromYaml(filePath, keyName) {
 	}
 }
 
-export function resolveRelayApiKey(relay) {
-	if (!relay || typeof relay !== "object") return "";
-	if (typeof relay.apiKey === "string" && relay.apiKey.trim()) return relay.apiKey.trim();
-	if (typeof relay.apiKeyEnv === "string" && process.env[relay.apiKeyEnv]) {
-		return String(process.env[relay.apiKeyEnv]).trim();
+export function resolveProviderApiKey(provider) {
+	if (!provider || typeof provider !== "object") return "";
+	if (typeof provider.apiKey === "string" && provider.apiKey.trim()) return provider.apiKey.trim();
+	if (typeof provider.apiKeyEnv === "string" && process.env[provider.apiKeyEnv]) {
+		return String(process.env[provider.apiKeyEnv]).trim();
 	}
-	if (relay.authJsonPath && relay.authJsonProvider) {
+	if (provider.authJsonPath && provider.authJsonProvider) {
 		try {
-			const parsed = JSON.parse(fs.readFileSync(expandHome(relay.authJsonPath), "utf8"));
-			const entry = parsed?.[relay.authJsonProvider];
+			const parsed = JSON.parse(fs.readFileSync(expandHome(provider.authJsonPath), "utf8"));
+			const entry = parsed?.[provider.authJsonProvider];
 			if (entry && typeof entry.key === "string" && entry.key.trim()) return entry.key.trim();
 		} catch {
 			// ignore
 		}
 	}
-	if (relay.credentialsYamlPath && relay.credentialsYamlKey) {
-		const val = resolveKeyFromYaml(relay.credentialsYamlPath, relay.credentialsYamlKey);
+	if (provider.credentialsYamlPath && provider.credentialsYamlKey) {
+		const val = resolveKeyFromYaml(provider.credentialsYamlPath, provider.credentialsYamlKey);
 		if (val) return val;
 	}
 	return "";
@@ -139,22 +140,27 @@ async function pollAll(configPath, stateDir) {
 	try {
 		cfg = JSON.parse(await fsp.readFile(configPath, "utf8"));
 	} catch (e) {
-		if (runOnce) process.stderr.write(`[relay-quota] Failed to read config ${configPath}: ${e.message}\n`);
+		if (runOnce) process.stderr.write(`[custom-quota] Failed to read config ${configPath}: ${e.message}\n`);
 		return null;
 	}
-	const relays = Array.isArray(cfg?.relays) ? cfg.relays.filter((r) => r && r.enabled !== false) : [];
-	if (relays.length === 0) return null;
+	const rawList = Array.isArray(cfg?.providers)
+		? cfg.providers
+		: Array.isArray(cfg?.relays)
+			? cfg.relays
+			: [];
+	const providers = rawList.filter((p) => p && p.enabled !== false);
+	if (providers.length === 0) return null;
 
 	const results = [];
-	for (const relay of relays) {
-		const key = resolveRelayApiKey(relay);
+	for (const provider of providers) {
+		const key = resolveProviderApiKey(provider);
 		if (!key) continue;
-		const requester = makeCurlRequester(relay.proxy || "direct", Number(relay.timeoutSec || 12));
+		const requester = makeCurlRequester(provider.proxy || "direct", Number(provider.timeoutSec || 12));
 		try {
-			const entry = await queryRelayQuota(relay, key, requester);
+			const entry = await queryProviderQuota(provider, key, requester);
 			if (entry) results.push(entry);
 		} catch {
-			// continue other relays
+			// continue other providers
 		}
 	}
 
@@ -163,16 +169,16 @@ async function pollAll(configPath, stateDir) {
 	const payload = {
 		version: 1,
 		updatedAt: Math.floor(Date.now() / 1000),
-		relays: results,
+		items: results,
 	};
-	await writeAtomicJson(path.join(stateDir, "relay-quota.json"), payload);
+	await writeAtomicJson(path.join(stateDir, "custom-quota.json"), payload);
 	return payload;
 }
 
 async function main() {
 	const dataDir = getCrossPetDataDir();
 	const stateDir = getStateDir(dataDir);
-	const configPath = explicitConfig || path.join(dataDir, "relay-quota.config.json");
+	const configPath = explicitConfig || path.join(dataDir, "custom-quota.config.json");
 
 	const first = await pollAll(configPath, stateDir);
 	if (runOnce) {
@@ -180,7 +186,7 @@ async function main() {
 			process.stdout.write(JSON.stringify(first, null, 2) + "\n");
 			process.exit(0);
 		} else {
-			process.stderr.write("[relay-quota] No relay quota retrieved.\n");
+			process.stderr.write("[custom-quota] No provider quota retrieved.\n");
 			process.exit(1);
 		}
 	}

@@ -1,8 +1,8 @@
-node_modules/
+custom-quota.config.json
+custom-quota.json
+*.local.json
 *.log
 *.tmp
 .DS_Store
 Thumbs.db
-relay-quota.config.json
-relay-quota.json
-*.local.json
+node_modules/

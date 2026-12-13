@@ -7,7 +7,7 @@ import {
 	parseOpenAiBilling,
 	parseOpenRouter,
 	parseSub2Api,
-	queryRelayQuota,
+	queryProviderQuota,
 } from "../daemon/adapters.mjs";
 
 test("normalizeBaseUrl strips trailing slash and /v1", () => {
@@ -18,10 +18,10 @@ test("normalizeBaseUrl strips trailing slash and /v1", () => {
 
 test("parseSub2Api parses remaining CNY balance", () => {
 	const res = parseSub2Api(
-		{ id: "pixel", name: "Pixel", currency: "CNY", lowThreshold: 1 },
+		{ id: "sub2", name: "Sub2API", currency: "CNY", lowThreshold: 1 },
 		{ isValid: true, remaining: 10.261, unit: "CNY", quota: { limit: 10.3, used: 0.039 } },
 	);
-	assert.equal(res.text, "Pixel ¥10.26");
+	assert.equal(res.text, "Sub2API ¥10.26");
 	assert.equal(res.balance, 10.26);
 	assert.equal(res.low, false);
 });
@@ -45,15 +45,15 @@ test("parseNewApiToken handles unlimited_quota user_quota fallback", () => {
 
 test("parseOpenAiBilling computes remaining USD and skips sentinel limits", () => {
 	const ok = parseOpenAiBilling(
-		{ id: "oai", name: "Relay", currency: "USD" },
+		{ id: "oai", name: "MyAPI", currency: "USD" },
 		{ hard_limit_usd: 20 },
 		{ total_usage: 525 },
 	);
-	assert.equal(ok.text, "Relay $14.75");
+	assert.equal(ok.text, "MyAPI $14.75");
 	assert.equal(ok.balance, 14.75);
 
 	const sentinel = parseOpenAiBilling(
-		{ id: "oai", name: "Relay", currency: "USD" },
+		{ id: "oai", name: "MyAPI", currency: "USD" },
 		{ hard_limit_usd: 100000000 },
 		{ total_usage: 42 },
 	);
@@ -71,14 +71,14 @@ test("parseOpenRouter computes credits minus usage", () => {
 
 test("parseCustom resolves dot path and divisor", () => {
 	const res = parseCustom(
-		{ id: "custom", name: "Custom", valuePath: "wallet.remain_cents", divisor: 100, currency: "CNY" },
+		{ id: "custom", name: "CustomAPI", valuePath: "wallet.remain_cents", divisor: 100, currency: "CNY" },
 		{ wallet: { remain_cents: 1234 } },
 	);
-	assert.equal(res.text, "Custom ¥12.34");
+	assert.equal(res.text, "CustomAPI ¥12.34");
 	assert.equal(res.balance, 12.34);
 });
 
-test("queryRelayQuota auto falls back across adapters", async () => {
+test("queryProviderQuota auto falls back across adapters", async () => {
 	const calls = [];
 	const mockFetch = async (url) => {
 		calls.push(url);
@@ -87,7 +87,7 @@ test("queryRelayQuota auto falls back across adapters", async () => {
 		}
 		return null;
 	};
-	const res = await queryRelayQuota(
+	const res = await queryProviderQuota(
 		{ id: "auto-or", name: "OR", baseUrl: "https://openrouter.ai/v1", type: "auto" },
 		"sk-test-dummy",
 		mockFetch,

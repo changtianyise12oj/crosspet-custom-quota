@@ -1,0 +1,53 @@
+{
+  "pollIntervalSec": 60,
+  "providers": [
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "baseUrl": "https://openrouter.ai",
+      "type": "openrouter",
+      "apiKeyEnv": "OPENROUTER_API_KEY",
+      "currency": "USD",
+      "lowThreshold": 1,
+      "proxy": "system",
+      "enabled": true
+    },
+    {
+      "id": "custom-provider",
+      "name": "MyProvider",
+      "baseUrl": "https://api.provider.example.com",
+      "type": "custom",
+      "endpoint": "/v1/user/balance",
+      "valuePath": "data.balance",
+      "divisor": 1,
+      "apiKeyEnv": "MY_PROVIDER_API_KEY",
+      "currency": "CNY",
+      "lowThreshold": 5,
+      "proxy": "direct",
+      "enabled": false
+    },
+    {
+      "id": "sub2api-example",
+      "name": "Sub2API",
+      "baseUrl": "https://api.sub2api.example.com",
+      "type": "auto",
+      "apiKeyEnv": "SUB2API_KEY",
+      "currency": "CNY",
+      "lowThreshold": 1,
+      "proxy": "direct",
+      "enabled": false
+    },
+    {
+      "id": "newapi-example",
+      "name": "NewAPI",
+      "baseUrl": "https://api.newapi.example.com",
+      "type": "newapi",
+      "apiKeyEnv": "NEWAPI_KEY",
+      "quotaPerUnit": 500000,
+      "currency": "USD",
+      "lowThreshold": 1,
+      "proxy": "system",
+      "enabled": false
+    }
+  ]
+}

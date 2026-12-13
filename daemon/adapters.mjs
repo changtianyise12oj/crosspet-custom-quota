@@ -1,4 +1,4 @@
-// Multi-relay quota adapters for CrossPet Relay Bridge.
+// Multi-provider quota adapters for CrossPet Custom Quota.
 // Zero external dependencies; pure parser & fetcher helpers so every adapter is unit-testable.
 
 const CURRENCY_SYMBOL = {
@@ -41,15 +41,15 @@ export function computeLow({ balance, limit, lowThreshold }) {
 	return false;
 }
 
-export function buildQuotaEntry(relay, { balance, limit = null, used = null, currency }) {
-	const cur = String(currency || relay.currency || "USD").toUpperCase();
+export function buildQuotaEntry(provider, { balance, limit = null, used = null, currency }) {
+	const cur = String(currency || provider.currency || "USD").toUpperCase();
 	const bal = round2(balance);
 	const lim = typeof limit === "number" && Number.isFinite(limit) ? round2(limit) : null;
 	const usd = typeof used === "number" && Number.isFinite(used) ? Math.round(used * 10000) / 10000 : null;
-	const label = String(relay.name || relay.id || "Relay").trim();
-	const low = computeLow({ balance: bal, limit: lim, lowThreshold: relay.lowThreshold });
+	const label = String(provider.name || provider.id || "API").trim();
+	const low = computeLow({ balance: bal, limit: lim, lowThreshold: provider.lowThreshold });
 	return {
-		id: String(relay.id || label.toLowerCase().replace(/[^a-z0-9_-]+/g, "-")),
+		id: String(provider.id || label.toLowerCase().replace(/[^a-z0-9_-]+/g, "-")),
 		name: label,
 		text: `${label} ${formatCurrency(cur, bal)}`,
 		balance: bal,
@@ -61,10 +61,10 @@ export function buildQuotaEntry(relay, { balance, limit = null, used = null, cur
 	};
 }
 
-export function parseSub2Api(relay, body) {
+export function parseSub2Api(provider, body) {
 	if (!body || body.isValid === false || typeof body.remaining !== "number") return null;
-	const currency = body.unit || body.quota?.unit || relay.currency || "CNY";
-	return buildQuotaEntry(relay, {
+	const currency = body.unit || body.quota?.unit || provider.currency || "CNY";
+	return buildQuotaEntry(provider, {
 		balance: body.remaining,
 		limit: typeof body.quota?.limit === "number" ? body.quota.limit : null,
 		used: typeof body.quota?.used === "number" ? body.quota.used : null,
@@ -72,10 +72,10 @@ export function parseSub2Api(relay, body) {
 	});
 }
 
-export function parseNewApiToken(relay, body) {
+export function parseNewApiToken(provider, body) {
 	const data = body?.data;
 	if (!data || typeof data !== "object") return null;
-	const perUnit = Number(relay.quotaPerUnit || 500000);
+	const perUnit = Number(provider.quotaPerUnit || 500000);
 	if (!Number.isFinite(perUnit) || perUnit <= 0) return null;
 
 	const useUserQuota = data.unlimited_quota === true && data.user_quota && typeof data.user_quota.total_available === "number";
@@ -86,74 +86,74 @@ export function parseNewApiToken(relay, body) {
 	const balance = rawAvail / perUnit;
 	const used = typeof rawUsed === "number" ? rawUsed / perUnit : null;
 	const limit = used !== null ? balance + used : null;
-	return buildQuotaEntry(relay, {
+	return buildQuotaEntry(provider, {
 		balance,
 		limit,
 		used,
-		currency: relay.currency || "USD",
+		currency: provider.currency || "USD",
 	});
 }
 
-export function parseOpenAiBilling(relay, subBody, usageBody) {
+export function parseOpenAiBilling(provider, subBody, usageBody) {
 	const limit = Number(subBody?.hard_limit_usd ?? subBody?.system_hard_limit_usd);
 	const usageCents = Number(usageBody?.total_usage);
 	if (!Number.isFinite(limit) || limit <= 0 || limit >= 99999999) return null;
 	const used = Number.isFinite(usageCents) ? usageCents / 100 : 0;
-	return buildQuotaEntry(relay, {
+	return buildQuotaEntry(provider, {
 		balance: Math.max(0, limit - used),
 		limit,
 		used,
-		currency: relay.currency || "USD",
+		currency: provider.currency || "USD",
 	});
 }
 
-export function parseOpenRouter(relay, body) {
+export function parseOpenRouter(provider, body) {
 	const data = body?.data;
 	if (!data || typeof data.total_credits !== "number") return null;
 	const used = typeof data.total_usage === "number" ? data.total_usage : 0;
-	return buildQuotaEntry(relay, {
+	return buildQuotaEntry(provider, {
 		balance: Math.max(0, data.total_credits - used),
 		limit: data.total_credits,
 		used,
-		currency: relay.currency || "USD",
+		currency: provider.currency || "USD",
 	});
 }
 
-export function parseCustom(relay, body) {
+export function parseCustom(provider, body) {
 	if (!body || typeof body !== "object") return null;
-	const rawVal = getByPath(body, relay.valuePath || "remaining");
+	const rawVal = getByPath(body, provider.valuePath || "remaining");
 	const num = Number(rawVal);
 	if (!Number.isFinite(num)) return null;
-	const divisor = Number(relay.divisor || 1);
+	const divisor = Number(provider.divisor || 1);
 	const balance = Number.isFinite(divisor) && divisor > 0 ? num / divisor : num;
-	const rawLimit = relay.limitPath ? Number(getByPath(body, relay.limitPath)) : NaN;
-	const rawUsed = relay.usedPath ? Number(getByPath(body, relay.usedPath)) : NaN;
-	return buildQuotaEntry(relay, {
+	const rawLimit = provider.limitPath ? Number(getByPath(body, provider.limitPath)) : NaN;
+	const rawUsed = provider.usedPath ? Number(getByPath(body, provider.usedPath)) : NaN;
+	return buildQuotaEntry(provider, {
 		balance,
 		limit: Number.isFinite(rawLimit) ? rawLimit / (divisor || 1) : null,
 		used: Number.isFinite(rawUsed) ? rawUsed / (divisor || 1) : null,
-		currency: relay.currency || "USD",
+		currency: provider.currency || "USD",
 	});
 }
 
-export async function queryRelayQuota(relay, apiKey, requestJson) {
-	const base = normalizeBaseUrl(relay.baseUrl);
+export async function queryProviderQuota(provider, apiKey, requestJson) {
+	const base = normalizeBaseUrl(provider.baseUrl);
 	if (!base || !apiKey) return null;
-	const type = String(relay.type || "auto").toLowerCase();
+	const type = String(provider.type || "auto").toLowerCase();
 	const headers = {
 		Authorization: `Bearer ${apiKey}`,
 		Accept: "application/json",
-		...(relay.headers && typeof relay.headers === "object" ? relay.headers : {}),
+		...(provider.headers && typeof provider.headers === "object" ? provider.headers : {}),
 	};
 
 	const trySub2Api = async () => {
 		const res = await requestJson(`${base}/v1/usage`, headers);
-		return res ? parseSub2Api(relay, res) : null;
+		return res ? parseSub2Api(provider, res) : null;
 	};
 
 	const tryNewApi = async () => {
 		const res = await requestJson(`${base}/api/usage/token/`, headers);
-		return res ? parseNewApiToken(relay, res) : null;
+		return res ? parseNewApiToken(provider, res) : null;
 	};
 
 	const tryOpenAiBilling = async () => {
@@ -161,22 +161,22 @@ export async function queryRelayQuota(relay, apiKey, requestJson) {
 			requestJson(`${base}/v1/dashboard/billing/subscription`, headers),
 			requestJson(`${base}/v1/dashboard/billing/usage`, headers),
 		]);
-		return sub ? parseOpenAiBilling(relay, sub, usage) : null;
+		return sub ? parseOpenAiBilling(provider, sub, usage) : null;
 	};
 
 	const tryOpenRouter = async () => {
 		const res = await requestJson(`${base}/api/v1/credits`, headers);
-		return res ? parseOpenRouter(relay, res) : null;
+		return res ? parseOpenRouter(provider, res) : null;
 	};
 
 	const tryCustom = async () => {
-		const ep = String(relay.endpoint || "/v1/usage");
+		const ep = String(provider.endpoint || "/v1/usage");
 		const url = /^https?:\/\//i.test(ep) ? ep : `${base}${ep.startsWith("/") ? ep : `/${ep}`}`;
 		const res = await requestJson(url, headers);
-		return res ? parseCustom(relay, res) : null;
+		return res ? parseCustom(provider, res) : null;
 	};
 
-	if (type === "sub2api" || type === "pixel") return trySub2Api();
+	if (type === "sub2api") return trySub2Api();
 	if (type === "newapi" || type === "oneapi") return tryNewApi();
 	if (type === "openai-billing") return tryOpenAiBilling();
 	if (type === "openrouter") return tryOpenRouter();

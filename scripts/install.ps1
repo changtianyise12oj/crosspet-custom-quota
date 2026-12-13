@@ -32,26 +32,26 @@ if (-not (Test-Path -LiteralPath $indexHtml) -or -not (Test-Path -LiteralPath $s
   throw "CrossPet web files not found under: $webDir (use -CrossPetInstallDir to specify)"
 }
 
-$pluginDir = Join-Path $CrossPetDataDir "relay-quota"
+$pluginDir = Join-Path $CrossPetDataDir "custom-quota"
 $daemonDst = Join-Path $pluginDir "daemon"
 New-Item -ItemType Directory -Force -Path $pluginDir, $daemonDst | Out-Null
 
-Copy-Item -LiteralPath (Join-Path $repoRoot "crosspet-web\relay-quota.js") (Join-Path $pluginDir "relay-quota.js") -Force
-Copy-Item -LiteralPath (Join-Path $repoRoot "crosspet-web\relay-settings.js") (Join-Path $pluginDir "relay-settings.js") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "crosspet-web\custom-quota.js") (Join-Path $pluginDir "custom-quota.js") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "crosspet-web\custom-quota-settings.js") (Join-Path $pluginDir "custom-quota-settings.js") -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "daemon\adapters.mjs") (Join-Path $daemonDst "adapters.mjs") -Force
-Copy-Item -LiteralPath (Join-Path $repoRoot "daemon\relay-quota-daemon.mjs") (Join-Path $daemonDst "relay-quota-daemon.mjs") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "daemon\custom-quota-daemon.mjs") (Join-Path $daemonDst "custom-quota-daemon.mjs") -Force
 
-$cfgPath = Join-Path $CrossPetDataDir "relay-quota.config.json"
+$cfgPath = Join-Path $CrossPetDataDir "custom-quota.config.json"
 if (-not (Test-Path -LiteralPath $cfgPath)) {
-  Copy-Item -LiteralPath (Join-Path $repoRoot "config\relay-quota.config.example.json") $cfgPath -Force
+  Copy-Item -LiteralPath (Join-Path $repoRoot "config\custom-quota.config.example.json") $cfgPath -Force
   Write-Output "CREATED_CONFIG=$cfgPath"
 } else {
   Write-Output "KEPT_EXISTING_CONFIG=$cfgPath"
 }
 
 $patches = @(
-  @{ File = $indexHtml;    Mark = 'relay-quota/relay-quota\.js';    Tag = '<script src="https://crosspet.data/relay-quota/relay-quota.js"></script>' },
-  @{ File = $settingsHtml; Mark = 'relay-quota/relay-settings\.js'; Tag = '<script src="https://crosspet.data/relay-quota/relay-settings.js"></script>' }
+  @{ File = $indexHtml;    Mark = 'custom-quota/custom-quota\.js';          Tag = '<script src="https://crosspet.data/custom-quota/custom-quota.js"></script>' },
+  @{ File = $settingsHtml; Mark = 'custom-quota/custom-quota-settings\.js'; Tag = '<script src="https://crosspet.data/custom-quota/custom-quota-settings.js"></script>' }
 )
 
 foreach ($p in $patches) {

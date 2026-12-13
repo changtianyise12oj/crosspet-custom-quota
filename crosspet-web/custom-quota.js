@@ -1,16 +1,16 @@
-// CrossPet Relay Quota: 桌宠底栏自定义中转站余额渲染外挂
-// 读取 https://crosspet.data/state/relay-quota.json（由 relay-quota-daemon.mjs 写入），零端口、零密钥。
+// CrossPet Custom Quota: 桌宠底栏自定义 API 额度渲染外挂
+// 读取 https://crosspet.data/state/custom-quota.json（由 custom-quota-daemon.mjs 写入），零端口、零密钥。
 (function () {
-  if (window.__crosspetRelayQuotaLoaded) return;
-  window.__crosspetRelayQuotaLoaded = true;
+  if (window.__crosspetCustomQuotaLoaded) return;
+  window.__crosspetCustomQuotaLoaded = true;
 
-  const DATA_URL = "https://crosspet.data/state/relay-quota.json";
-  const TOGGLE_PREFIX = "crosspet-relay-enabled:";
+  const DATA_URL = "https://crosspet.data/state/custom-quota.json";
+  const TOGGLE_PREFIX = "crosspet-custom-quota-enabled:";
   const POLL_MS = 15000;
   const STALE_SEC = 24 * 3600;
-  let relayPayload = null;
+  let quotaPayload = null;
 
-  function isRelayEnabled(id) {
+  function isItemEnabled(id) {
     try {
       return localStorage.getItem(TOGGLE_PREFIX + id) !== "false";
     } catch {
@@ -25,27 +25,32 @@
     return false;
   }
 
-  function renderRelayLines() {
+  function renderCustomQuotaLines() {
     const el = document.getElementById("quota");
     if (!el) return;
-    el.querySelectorAll(".relay-quota-line").forEach((n) => n.remove());
+    el.querySelectorAll(".custom-quota-line").forEach((n) => n.remove());
     if (!shouldShowHere()) return;
-    if (!relayPayload || !Array.isArray(relayPayload.relays) || relayPayload.relays.length === 0) return;
+    const list = Array.isArray(quotaPayload?.items)
+      ? quotaPayload.items
+      : Array.isArray(quotaPayload?.relays)
+        ? quotaPayload.relays
+        : [];
+    if (list.length === 0) return;
 
     const nowSec = Date.now() / 1000;
-    const active = relayPayload.relays.filter((r) => {
-      if (!r || !r.id || !r.text) return false;
-      if (!isRelayEnabled(r.id)) return false;
-      if (r.ts && nowSec - Number(r.ts) > STALE_SEC) return false;
+    const active = list.filter((item) => {
+      if (!item || !item.id || !item.text) return false;
+      if (!isItemEnabled(item.id)) return false;
+      if (item.ts && nowSec - Number(item.ts) > STALE_SEC) return false;
       return true;
     });
     if (active.length === 0) return;
 
     const spanAll = el.classList.contains("agg") || el.classList.contains("bars");
-    for (const r of active) {
+    for (const item of active) {
       const line = document.createElement("div");
-      line.className = "relay-quota-line" + (r.low ? " low" : "");
-      line.textContent = r.text;
+      line.className = "custom-quota-line" + (item.low ? " low" : "");
+      line.textContent = item.text;
       line.style.fontSize = "0.92em";
       line.style.opacity = "0.92";
       line.style.textAlign = "center";
@@ -55,16 +60,16 @@
   }
 
   function hookRenderQuota() {
-    if (typeof window.renderQuota === "function" && !window.renderQuota.__relayWrapped) {
+    if (typeof window.renderQuota === "function" && !window.renderQuota.__customQuotaWrapped) {
       const orig = window.renderQuota;
       const wrapped = function () {
         const res = orig.apply(this, arguments);
         try {
-          renderRelayLines();
+          renderCustomQuotaLines();
         } catch {}
         return res;
       };
-      wrapped.__relayWrapped = true;
+      wrapped.__customQuotaWrapped = true;
       window.renderQuota = wrapped;
     }
   }
@@ -73,24 +78,24 @@
     try {
       const res = await fetch(DATA_URL + "?t=" + Date.now(), { cache: "no-store" });
       if (!res.ok) {
-        relayPayload = null;
+        quotaPayload = null;
       } else {
         const json = await res.json();
-        relayPayload = json && typeof json === "object" ? json : null;
+        quotaPayload = json && typeof json === "object" ? json : null;
       }
     } catch {
       // keep previous snapshot on transient read failure
     }
     hookRenderQuota();
     try {
-      renderRelayLines();
+      renderCustomQuotaLines();
     } catch {}
   }
 
   window.addEventListener("storage", (e) => {
     if (e.key && e.key.startsWith(TOGGLE_PREFIX)) {
       try {
-        renderRelayLines();
+        renderCustomQuotaLines();
       } catch {}
     }
   });
