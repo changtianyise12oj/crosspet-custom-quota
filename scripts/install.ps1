@@ -1,8 +1,6 @@
 param(
   [string]$CrossPetInstallDir = "",
   [string]$CrossPetDataDir = "",
-  [switch]$InstallPiExtension,
-  [string]$PiAgentDir = "",
   [switch]$SkipRestart
 )
 
@@ -34,12 +32,12 @@ if (-not (Test-Path -LiteralPath $indexHtml) -or -not (Test-Path -LiteralPath $s
   throw "CrossPet web files not found under: $webDir (use -CrossPetInstallDir to specify)"
 }
 
-$bridgeDir = Join-Path $CrossPetDataDir "relay-bridge"
-$daemonDst = Join-Path $bridgeDir "daemon"
-New-Item -ItemType Directory -Force -Path $bridgeDir, $daemonDst | Out-Null
+$pluginDir = Join-Path $CrossPetDataDir "relay-quota"
+$daemonDst = Join-Path $pluginDir "daemon"
+New-Item -ItemType Directory -Force -Path $pluginDir, $daemonDst | Out-Null
 
-Copy-Item -LiteralPath (Join-Path $repoRoot "crosspet-web\relay-quota.js") (Join-Path $bridgeDir "relay-quota.js") -Force
-Copy-Item -LiteralPath (Join-Path $repoRoot "crosspet-web\relay-settings.js") (Join-Path $bridgeDir "relay-settings.js") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "crosspet-web\relay-quota.js") (Join-Path $pluginDir "relay-quota.js") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "crosspet-web\relay-settings.js") (Join-Path $pluginDir "relay-settings.js") -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "daemon\adapters.mjs") (Join-Path $daemonDst "adapters.mjs") -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "daemon\relay-quota-daemon.mjs") (Join-Path $daemonDst "relay-quota-daemon.mjs") -Force
 
@@ -52,8 +50,8 @@ if (-not (Test-Path -LiteralPath $cfgPath)) {
 }
 
 $patches = @(
-  @{ File = $indexHtml;    Mark = 'relay-bridge/relay-quota\.js';    Tag = '<script src="https://crosspet.data/relay-bridge/relay-quota.js"></script>' },
-  @{ File = $settingsHtml; Mark = 'relay-bridge/relay-settings\.js'; Tag = '<script src="https://crosspet.data/relay-bridge/relay-settings.js"></script>' }
+  @{ File = $indexHtml;    Mark = 'relay-quota/relay-quota\.js';    Tag = '<script src="https://crosspet.data/relay-quota/relay-quota.js"></script>' },
+  @{ File = $settingsHtml; Mark = 'relay-quota/relay-settings\.js'; Tag = '<script src="https://crosspet.data/relay-quota/relay-settings.js"></script>' }
 )
 
 foreach ($p in $patches) {
@@ -65,21 +63,6 @@ foreach ($p in $patches) {
   } else {
     Write-Output "ALREADY_PATCHED=$($p.File)"
   }
-}
-
-if ($InstallPiExtension) {
-  if ([string]::IsNullOrWhiteSpace($PiAgentDir)) {
-    if (-not [string]::IsNullOrWhiteSpace($env:PI_CODING_AGENT_DIR)) {
-      $PiAgentDir = $env:PI_CODING_AGENT_DIR
-    } else {
-      $PiAgentDir = Join-Path $env:USERPROFILE ".pi\agent"
-    }
-  }
-  $extDir = Join-Path $PiAgentDir "extensions"
-  New-Item -ItemType Directory -Force -Path $extDir | Out-Null
-  $extDst = Join-Path $extDir "crosspet-bridge.ts"
-  Copy-Item -LiteralPath (Join-Path $repoRoot "pi-extension\crosspet-bridge.ts") $extDst -Force
-  Write-Output "INSTALLED_PI_EXTENSION=$extDst"
 }
 
 if (-not $SkipRestart) {

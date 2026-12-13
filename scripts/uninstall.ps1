@@ -2,8 +2,6 @@ param(
   [string]$CrossPetInstallDir = "",
   [string]$CrossPetDataDir = "",
   [switch]$RemoveConfig,
-  [switch]$RemovePiExtension,
-  [string]$PiAgentDir = "",
   [switch]$SkipRestart
 )
 
@@ -28,8 +26,8 @@ if ([string]::IsNullOrWhiteSpace($CrossPetInstallDir)) {
 
 $webDir = Join-Path $CrossPetInstallDir "web"
 $targets = @(
-  @{ File = (Join-Path $webDir "index.html");    Pattern = '(?m)^\s*<script\s+src="https://crosspet\.data/relay-bridge/relay-quota\.js"></script>\r?\n?' },
-  @{ File = (Join-Path $webDir "settings.html"); Pattern = '(?m)^\s*<script\s+src="https://crosspet\.data/relay-bridge/relay-settings\.js"></script>\r?\n?' }
+  @{ File = (Join-Path $webDir "index.html");    Pattern = '(?m)^\s*<script\s+src="https://crosspet\.data/relay-quota/relay-quota\.js"></script>\r?\n?' },
+  @{ File = (Join-Path $webDir "settings.html"); Pattern = '(?m)^\s*<script\s+src="https://crosspet\.data/relay-quota/relay-settings\.js"></script>\r?\n?' }
 )
 
 foreach ($t in $targets) {
@@ -43,10 +41,10 @@ foreach ($t in $targets) {
   }
 }
 
-$bridgeDir = Join-Path $CrossPetDataDir "relay-bridge"
-if (Test-Path -LiteralPath $bridgeDir) {
-  Remove-Item -LiteralPath $bridgeDir -Recurse -Force
-  Write-Output "REMOVED_BRIDGE_DIR=$bridgeDir"
+$pluginDir = Join-Path $CrossPetDataDir "relay-quota"
+if (Test-Path -LiteralPath $pluginDir) {
+  Remove-Item -LiteralPath $pluginDir -Recurse -Force
+  Write-Output "REMOVED_PLUGIN_DIR=$pluginDir"
 }
 
 if ($RemoveConfig) {
@@ -54,17 +52,6 @@ if ($RemoveConfig) {
   if (Test-Path -LiteralPath $cfgPath) {
     Remove-Item -LiteralPath $cfgPath -Force
     Write-Output "REMOVED_CONFIG=$cfgPath"
-  }
-}
-
-if ($RemovePiExtension) {
-  if ([string]::IsNullOrWhiteSpace($PiAgentDir)) {
-    $PiAgentDir = if (-not [string]::IsNullOrWhiteSpace($env:PI_CODING_AGENT_DIR)) { $env:PI_CODING_AGENT_DIR } else { Join-Path $env:USERPROFILE ".pi\agent" }
-  }
-  $extPath = Join-Path $PiAgentDir "extensions\crosspet-bridge.ts"
-  if (Test-Path -LiteralPath $extPath) {
-    Remove-Item -LiteralPath $extPath -Force
-    Write-Output "REMOVED_PI_EXTENSION=$extPath"
   }
 }
 

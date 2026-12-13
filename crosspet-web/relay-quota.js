@@ -1,5 +1,5 @@
-// CrossPet Relay Bridge — 桌宠底栏自定义中转站余额渲染外挂
-// 读取 https://crosspet.data/state/relay-quota.json（由 relay-quota-daemon.mjs 或 Pi 扩展写入），零端口、零密钥。
+// CrossPet Relay Quota: 桌宠底栏自定义中转站余额渲染外挂
+// 读取 https://crosspet.data/state/relay-quota.json（由 relay-quota-daemon.mjs 写入），零端口、零密钥。
 (function () {
   if (window.__crosspetRelayQuotaLoaded) return;
   window.__crosspetRelayQuotaLoaded = true;
