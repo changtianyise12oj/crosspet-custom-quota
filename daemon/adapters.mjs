@@ -1,0 +1,195 @@
+// Multi-relay quota adapters for CrossPet Relay Bridge.
+// Zero external dependencies; pure parser & fetcher helpers so every adapter is unit-testable.
+
+const CURRENCY_SYMBOL = {
+	CNY: "¥",
+	RMB: "¥",
+	USD: "$",
+	EUR: "€",
+	JPY: "¥",
+};
+
+export function normalizeBaseUrl(rawUrl) {
+	let u = String(rawUrl || "").trim().replace(/\/+$/, "");
+	u = u.replace(/\/v1$/i, "");
+	return u;
+}
+
+export function formatCurrency(currency, amount) {
+	const code = String(currency || "USD").toUpperCase();
+	const sym = CURRENCY_SYMBOL[code] ?? `${code} `;
+	return `${sym}${Number(amount).toFixed(2)}`;
+}
+
+export function round2(n) {
+	return Math.round(Number(n) * 100) / 100;
+}
+
+export function getByPath(obj, dotPath) {
+	if (!obj || !dotPath) return undefined;
+	return String(dotPath)
+		.split(".")
+		.reduce((acc, key) => (acc && typeof acc === "object" ? acc[key] : undefined), obj);
+}
+
+export function computeLow({ balance, limit, lowThreshold }) {
+	if (typeof lowThreshold === "number" && Number.isFinite(lowThreshold)) {
+		return balance < lowThreshold;
+	}
+	if (balance < 0.05) return true;
+	if (typeof limit === "number" && Number.isFinite(limit) && limit >= 1 && balance < 1) return true;
+	return false;
+}
+
+export function buildQuotaEntry(relay, { balance, limit = null, used = null, currency }) {
+	const cur = String(currency || relay.currency || "USD").toUpperCase();
+	const bal = round2(balance);
+	const lim = typeof limit === "number" && Number.isFinite(limit) ? round2(limit) : null;
+	const usd = typeof used === "number" && Number.isFinite(used) ? Math.round(used * 10000) / 10000 : null;
+	const label = String(relay.name || relay.id || "Relay").trim();
+	const low = computeLow({ balance: bal, limit: lim, lowThreshold: relay.lowThreshold });
+	return {
+		id: String(relay.id || label.toLowerCase().replace(/[^a-z0-9_-]+/g, "-")),
+		name: label,
+		text: `${label} ${formatCurrency(cur, bal)}`,
+		balance: bal,
+		limit: lim,
+		used: usd,
+		currency: cur,
+		low,
+		ts: Math.floor(Date.now() / 1000),
+	};
+}
+
+export function parseSub2Api(relay, body) {
+	if (!body || body.isValid === false || typeof body.remaining !== "number") return null;
+	const currency = body.unit || body.quota?.unit || relay.currency || "CNY";
+	return buildQuotaEntry(relay, {
+		balance: body.remaining,
+		limit: typeof body.quota?.limit === "number" ? body.quota.limit : null,
+		used: typeof body.quota?.used === "number" ? body.quota.used : null,
+		currency,
+	});
+}
+
+export function parseNewApiToken(relay, body) {
+	const data = body?.data;
+	if (!data || typeof data !== "object") return null;
+	const perUnit = Number(relay.quotaPerUnit || 500000);
+	if (!Number.isFinite(perUnit) || perUnit <= 0) return null;
+
+	const useUserQuota = data.unlimited_quota === true && data.user_quota && typeof data.user_quota.total_available === "number";
+	const rawAvail = useUserQuota ? data.user_quota.total_available : data.total_available;
+	const rawUsed = useUserQuota ? data.user_quota.total_used : data.total_used;
+	if (typeof rawAvail !== "number") return null;
+
+	const balance = rawAvail / perUnit;
+	const used = typeof rawUsed === "number" ? rawUsed / perUnit : null;
+	const limit = used !== null ? balance + used : null;
+	return buildQuotaEntry(relay, {
+		balance,
+		limit,
+		used,
+		currency: relay.currency || "USD",
+	});
+}
+
+export function parseOpenAiBilling(relay, subBody, usageBody) {
+	const limit = Number(subBody?.hard_limit_usd ?? subBody?.system_hard_limit_usd);
+	const usageCents = Number(usageBody?.total_usage);
+	if (!Number.isFinite(limit) || limit <= 0 || limit >= 99999999) return null;
+	const used = Number.isFinite(usageCents) ? usageCents / 100 : 0;
+	return buildQuotaEntry(relay, {
+		balance: Math.max(0, limit - used),
+		limit,
+		used,
+		currency: relay.currency || "USD",
+	});
+}
+
+export function parseOpenRouter(relay, body) {
+	const data = body?.data;
+	if (!data || typeof data.total_credits !== "number") return null;
+	const used = typeof data.total_usage === "number" ? data.total_usage : 0;
+	return buildQuotaEntry(relay, {
+		balance: Math.max(0, data.total_credits - used),
+		limit: data.total_credits,
+		used,
+		currency: relay.currency || "USD",
+	});
+}
+
+export function parseCustom(relay, body) {
+	if (!body || typeof body !== "object") return null;
+	const rawVal = getByPath(body, relay.valuePath || "remaining");
+	const num = Number(rawVal);
+	if (!Number.isFinite(num)) return null;
+	const divisor = Number(relay.divisor || 1);
+	const balance = Number.isFinite(divisor) && divisor > 0 ? num / divisor : num;
+	const rawLimit = relay.limitPath ? Number(getByPath(body, relay.limitPath)) : NaN;
+	const rawUsed = relay.usedPath ? Number(getByPath(body, relay.usedPath)) : NaN;
+	return buildQuotaEntry(relay, {
+		balance,
+		limit: Number.isFinite(rawLimit) ? rawLimit / (divisor || 1) : null,
+		used: Number.isFinite(rawUsed) ? rawUsed / (divisor || 1) : null,
+		currency: relay.currency || "USD",
+	});
+}
+
+export async function queryRelayQuota(relay, apiKey, requestJson) {
+	const base = normalizeBaseUrl(relay.baseUrl);
+	if (!base || !apiKey) return null;
+	const type = String(relay.type || "auto").toLowerCase();
+	const headers = {
+		Authorization: `Bearer ${apiKey}`,
+		Accept: "application/json",
+		...(relay.headers && typeof relay.headers === "object" ? relay.headers : {}),
+	};
+
+	const trySub2Api = async () => {
+		const res = await requestJson(`${base}/v1/usage`, headers);
+		return res ? parseSub2Api(relay, res) : null;
+	};
+
+	const tryNewApi = async () => {
+		const res = await requestJson(`${base}/api/usage/token/`, headers);
+		return res ? parseNewApiToken(relay, res) : null;
+	};
+
+	const tryOpenAiBilling = async () => {
+		const [sub, usage] = await Promise.all([
+			requestJson(`${base}/v1/dashboard/billing/subscription`, headers),
+			requestJson(`${base}/v1/dashboard/billing/usage`, headers),
+		]);
+		return sub ? parseOpenAiBilling(relay, sub, usage) : null;
+	};
+
+	const tryOpenRouter = async () => {
+		const res = await requestJson(`${base}/api/v1/credits`, headers);
+		return res ? parseOpenRouter(relay, res) : null;
+	};
+
+	const tryCustom = async () => {
+		const ep = String(relay.endpoint || "/v1/usage");
+		const url = /^https?:\/\//i.test(ep) ? ep : `${base}${ep.startsWith("/") ? ep : `/${ep}`}`;
+		const res = await requestJson(url, headers);
+		return res ? parseCustom(relay, res) : null;
+	};
+
+	if (type === "sub2api" || type === "pixel") return trySub2Api();
+	if (type === "newapi" || type === "oneapi") return tryNewApi();
+	if (type === "openai-billing") return tryOpenAiBilling();
+	if (type === "openrouter") return tryOpenRouter();
+	if (type === "custom") return tryCustom();
+
+	// auto detection order
+	for (const fn of [trySub2Api, tryNewApi, tryOpenRouter, tryOpenAiBilling]) {
+		try {
+			const hit = await fn();
+			if (hit) return hit;
+		} catch {
+			// try next adapter
+		}
+	}
+	return null;
+}
