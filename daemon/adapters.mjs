@@ -41,6 +41,34 @@ export function computeLow({ balance, limit, lowThreshold }) {
 	return false;
 }
 
+export function normalizeMatchProviders(provider) {
+	if (Array.isArray(provider.matchProviders)) {
+		const cleaned = provider.matchProviders.map((s) => String(s || "").trim().toLowerCase()).filter(Boolean);
+		if (cleaned.length > 0) return Array.from(new Set(cleaned));
+	}
+	const fallback = [];
+	if (provider.id) fallback.push(String(provider.id).trim().toLowerCase());
+	if (provider.name) fallback.push(String(provider.name).trim().toLowerCase());
+	return Array.from(new Set(fallback.filter(Boolean)));
+}
+
+export function matchesProviderName(activeProvider, patterns) {
+	const p = String(activeProvider || "").trim().toLowerCase();
+	if (!p || !Array.isArray(patterns) || patterns.length === 0) return false;
+	for (const raw of patterns) {
+		const pat = String(raw || "").trim().toLowerCase();
+		if (!pat) continue;
+		if (p === pat) return true;
+		if (pat.endsWith("*")) {
+			const prefix = pat.slice(0, -1);
+			if (prefix && p.startsWith(prefix)) return true;
+		} else if (p.startsWith(`${pat}-`) || p.startsWith(`${pat}_`) || p.startsWith(`${pat}/`) || p.includes(pat)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 export function buildQuotaEntry(provider, { balance, limit = null, used = null, currency }) {
 	const cur = String(currency || provider.currency || "USD").toUpperCase();
 	const bal = round2(balance);
@@ -57,6 +85,8 @@ export function buildQuotaEntry(provider, { balance, limit = null, used = null, 
 		used: usd,
 		currency: cur,
 		low,
+		matchProviders: normalizeMatchProviders(provider),
+		onlyWhenActiveDefault: provider.onlyWhenActive === true,
 		ts: Math.floor(Date.now() / 1000),
 	};
 }

@@ -3,7 +3,7 @@
 为开源桌宠 [CrossPet](https://github.com/lokicorvus/crosspet) 添加**自定义 API 额度 / 余额查询与显示**能力，适用于 CrossPet 本体暂未内置的各类 AI 服务提供商（包括独立/小厂官方直连 API、模型聚合平台、自建网关以及第三方兼容中转站），**无需修改或重新编译 `CrossPet.exe`**，升级 CrossPet 本体后一键恢复即可继续使用。
 
 - **任意自定义 Base URL**：内置常见余额协议适配器，并支持 `custom` 模式通过自定义接口路径、自定义请求头与 JSON 点路径解析任意厂商的余额接口；
-- **多服务商同时挂载**：支持一次配置多个 API 账号，在 CrossPet 桌宠底栏实时展示余额，并在「设置 → 额度」提供独立显隐开关；
+- **多服务商同时挂载**：支持一次配置多个 API 账号，在 CrossPet 桌宠底栏实时展示余额，并在「设置 → 额度」提供各站总开关与「仅在使用时显示」二级开关（切去其他 AI 或渠道时自动隐藏）；
 - **零额外本地端口、零前端密钥暴露**：仅后台守护进程读取凭据，前端只读取脱敏后的余额数字，不消耗模型额度。
 
 ---
@@ -79,6 +79,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
       "valuePath": "data.balance",
       "divisor": 1,
       "apiKeyEnv": "MY_PROVIDER_API_KEY",
+      "matchProviders": ["my-provider", "my-provider-openai"],
+      "onlyWhenActive": true,
       "currency": "CNY",
       "lowThreshold": 5,
       "proxy": "direct"

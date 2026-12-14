@@ -7,6 +7,8 @@
       "baseUrl": "https://openrouter.ai",
       "type": "openrouter",
       "apiKeyEnv": "OPENROUTER_API_KEY",
+      "matchProviders": ["openrouter"],
+      "onlyWhenActive": false,
       "currency": "USD",
       "lowThreshold": 1,
       "proxy": "system",

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+	matchesProviderName,
 	normalizeBaseUrl,
 	parseCustom,
 	parseNewApiToken,
@@ -95,4 +96,12 @@ test("queryProviderQuota auto falls back across adapters", async () => {
 	assert.equal(res.text, "OR $20.00");
 	assert.ok(calls.some((u) => u.endsWith("/v1/usage")));
 	assert.ok(calls.some((u) => u.endsWith("/api/v1/credits")));
+});
+
+test("matchesProviderName matches exact, prefixed and wildcard provider ids", () => {
+	assert.equal(matchesProviderName("pixel", ["pixel"]), true);
+	assert.equal(matchesProviderName("pixel-openai", ["pixel"]), true);
+	assert.equal(matchesProviderName("pixel-anthropic", ["pixel-*"]), true);
+	assert.equal(matchesProviderName("deepseek-official", ["pixel", "openrouter"]), false);
+	assert.equal(matchesProviderName("", ["pixel"]), false);
 });

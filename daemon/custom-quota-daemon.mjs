@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // CrossPet Custom Quota Daemon
 // Polls one or more custom AI API endpoints (official, small-provider, self-hosted, or relay)
-// and writes sanitized balance data to CrossPet's state directory (and CrossPet web/custom-quota/state.json).
+// and writes sanitized balance & client activity snapshots to CrossPet's state directory and web/custom-quota/.
 // Zero external dependencies; never writes API keys to state files.
 
 import { execFile } from "node:child_process";
@@ -13,7 +13,8 @@ import { queryProviderQuota } from "./adapters.mjs";
 
 const args = process.argv.slice(2);
 const runOnce = args.includes("--once");
-const watchMode = args.includes("--watch") || !runOnce;
+const syncActivityOnly = args.includes("--sync-activity");
+const watchMode = args.includes("--watch") || (!runOnce && !syncActivityOnly);
 const followIdx = args.indexOf("--follow");
 const followProcess = followIdx >= 0 ? args[followIdx + 1] : "";
 const configIdx = args.indexOf("--config");
@@ -140,6 +141,82 @@ async function writeAtomicJson(targetPath, data) {
 	}
 }
 
+export function buildActivitySnapshot(stateDir) {
+	const clients = {};
+	let entries = [];
+	try {
+		entries = fs.readdirSync(stateDir);
+	} catch {
+		return { version: 1, updatedAt: Math.floor(Date.now() / 1000), latestClient: null, clients };
+	}
+
+	const ensureClient = (name) => {
+		const key = String(name || "").trim().toLowerCase();
+		if (!key) return null;
+		if (!clients[key]) clients[key] = { seenAt: 0, hostTs: 0, activeAt: 0, character: null, provider: "", model: "" };
+		return clients[key];
+	};
+
+	for (const name of entries) {
+		if (name.startsWith("seen-")) {
+			const client = name.slice("seen-".length);
+			try {
+				const raw = fs.readFileSync(path.join(stateDir, name), "utf8").trim();
+				const n = Number(raw);
+				const rec = ensureClient(client);
+				if (rec && Number.isFinite(n) && n > 0) rec.seenAt = Math.max(rec.seenAt, n);
+			} catch {
+				// ignore
+			}
+		} else if (name.endsWith("-host.json") && !name.startsWith(".")) {
+			const client = name.slice(0, -"-host.json".length);
+			try {
+				const parsed = JSON.parse(fs.readFileSync(path.join(stateDir, name), "utf8"));
+				const rec = ensureClient(client);
+				if (rec && parsed && typeof parsed === "object") {
+					if (typeof parsed.character === "string" && parsed.character) rec.character = parsed.character;
+					if (typeof parsed.provider === "string") rec.provider = parsed.provider;
+					if (typeof parsed.model === "string") rec.model = parsed.model;
+					const ts = Number(parsed.ts);
+					if (Number.isFinite(ts) && ts > 0) rec.hostTs = Math.max(rec.hostTs, Math.floor(ts));
+				}
+			} catch {
+				// ignore
+			}
+		}
+	}
+
+	let latestClient = null;
+	let latestTs = 0;
+	for (const [k, rec] of Object.entries(clients)) {
+		rec.activeAt = Math.max(rec.seenAt || 0, rec.hostTs || 0);
+		if (rec.activeAt > latestTs) {
+			latestTs = rec.activeAt;
+			latestClient = k;
+		}
+	}
+
+	return {
+		version: 1,
+		updatedAt: Math.floor(Date.now() / 1000),
+		latestClient,
+		latestActiveAt: latestTs,
+		clients,
+	};
+}
+
+let lastActivityHash = "";
+export async function syncActivitySnapshot(stateDir, webDir, force = false) {
+	const snap = buildActivitySnapshot(stateDir);
+	const hash = JSON.stringify({ latestClient: snap.latestClient, clients: snap.clients });
+	if (!force && hash === lastActivityHash) return snap;
+	lastActivityHash = hash;
+	if (webDir) {
+		await writeAtomicJson(path.join(webDir, "custom-quota", "activity.json"), snap).catch(() => {});
+	}
+	return snap;
+}
+
 function isProcessRunningWindows(imageName) {
 	return new Promise((resolve) => {
 		execFile(
@@ -155,6 +232,8 @@ function isProcessRunningWindows(imageName) {
 }
 
 async function pollAll(configPath, stateDir, webDir) {
+	await syncActivitySnapshot(stateDir, webDir, true);
+
 	let cfg;
 	try {
 		cfg = JSON.parse(await fsp.readFile(configPath, "utf8"));
@@ -205,6 +284,12 @@ async function main() {
 	const webDir = getCrossPetWebDir(dataDir);
 	const configPath = explicitConfig || path.join(dataDir, "custom-quota.config.json");
 
+	if (syncActivityOnly) {
+		const snap = await syncActivitySnapshot(stateDir, webDir, true);
+		process.stdout.write(JSON.stringify(snap, null, 2) + "\n");
+		process.exit(0);
+	}
+
 	const first = await pollAll(configPath, stateDir, webDir);
 	if (runOnce) {
 		if (first) {
@@ -231,6 +316,11 @@ async function main() {
 	setInterval(() => {
 		void pollAll(configPath, stateDir, webDir);
 	}, intervalMs);
+
+	// Lightweight local-only activity sync every 5s so "only when active" responds quickly
+	setInterval(() => {
+		void syncActivitySnapshot(stateDir, webDir, false);
+	}, 5_000);
 
 	if (followProcess && process.platform === "win32") {
 		let miss = 0;
