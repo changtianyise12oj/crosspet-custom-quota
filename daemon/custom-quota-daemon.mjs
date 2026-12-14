@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // CrossPet Custom Quota Daemon
 // Polls one or more custom AI API endpoints (official, small-provider, self-hosted, or relay)
-// and writes sanitized balance data to CrossPet's state directory.
+// and writes sanitized balance data to CrossPet's state directory (and CrossPet web/custom-quota/state.json).
 // Zero external dependencies; never writes API keys to state files.
 
 import { execFile } from "node:child_process";
@@ -34,6 +34,25 @@ export function getCrossPetDataDir() {
 export function getStateDir(dataDir) {
 	if (process.env.CROSSPET_STATE_DIR) return process.env.CROSSPET_STATE_DIR;
 	return process.platform === "win32" ? path.join(dataDir, "state") : "/tmp/crosspet";
+}
+
+export function getCrossPetWebDir(dataDir) {
+	if (process.env.CROSSPET_WEB_DIR) return process.env.CROSSPET_WEB_DIR;
+	if (process.platform !== "win32") return "";
+	try {
+		const hintFile = path.join(dataDir, "windows-install-path.txt");
+		if (fs.existsSync(hintFile)) {
+			const exePath = fs.readFileSync(hintFile, "utf8").trim();
+			if (exePath) {
+				const candidate = path.join(path.dirname(exePath), "web");
+				if (fs.existsSync(candidate)) return candidate;
+			}
+		}
+	} catch {
+		// fall through
+	}
+	const fallback = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "Programs", "CrossPet", "web");
+	return fs.existsSync(fallback) ? fallback : "";
 }
 
 function expandHome(p) {
@@ -135,7 +154,7 @@ function isProcessRunningWindows(imageName) {
 	});
 }
 
-async function pollAll(configPath, stateDir) {
+async function pollAll(configPath, stateDir, webDir) {
 	let cfg;
 	try {
 		cfg = JSON.parse(await fsp.readFile(configPath, "utf8"));
@@ -172,15 +191,21 @@ async function pollAll(configPath, stateDir) {
 		items: results,
 	};
 	await writeAtomicJson(path.join(stateDir, "custom-quota.json"), payload);
+	// CrossPet blocks non-image requests on https://crosspet.data/* with X-Content-Type-Options: nosniff,
+	// so mirror sanitized JSON into <CrossPetInstallDir>/web/custom-quota/state.json for same-origin https://crosspet.app/.
+	if (webDir) {
+		await writeAtomicJson(path.join(webDir, "custom-quota", "state.json"), payload).catch(() => {});
+	}
 	return payload;
 }
 
 async function main() {
 	const dataDir = getCrossPetDataDir();
 	const stateDir = getStateDir(dataDir);
+	const webDir = getCrossPetWebDir(dataDir);
 	const configPath = explicitConfig || path.join(dataDir, "custom-quota.config.json");
 
-	const first = await pollAll(configPath, stateDir);
+	const first = await pollAll(configPath, stateDir, webDir);
 	if (runOnce) {
 		if (first) {
 			process.stdout.write(JSON.stringify(first, null, 2) + "\n");
@@ -204,7 +229,7 @@ async function main() {
 	}
 
 	setInterval(() => {
-		void pollAll(configPath, stateDir);
+		void pollAll(configPath, stateDir, webDir);
 	}, intervalMs);
 
 	if (followProcess && process.platform === "win32") {

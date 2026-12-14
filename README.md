@@ -16,7 +16,7 @@ crosspet-custom-quota/
 │   ├── adapters.mjs                      # 多协议额度接口适配器（auto/openrouter/sub2api/newapi/openai-billing/custom）
 │   └── custom-quota-daemon.mjs           # 零依赖 Node.js 轮询守护（支持 --once / --watch / --follow <进程名>）
 ├── crosspet-web/
-│   ├── custom-quota.js                   # CrossPet 桌宠底栏额度渲染外挂（存放于 %LOCALAPPDATA%\CrossPet\custom-quota\）
+│   ├── custom-quota.js                   # CrossPet 桌宠底栏额度渲染外挂（安装到 Programs\CrossPet\web\custom-quota\）
 │   └── custom-quota-settings.js          # CrossPet「设置 → 额度」独立显隐开关外挂
 ├── config/
 │   └── custom-quota.config.example.json  # 多服务商配置模板
@@ -57,9 +57,10 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 - `-SkipRestart`：安装完暂不自动重启 `CrossPet.exe`
 
 安装脚本会自动完成：
-1. 将 `custom-quota.js`、`custom-quota-settings.js` 与 `daemon/` 复制到 `%LOCALAPPDATA%\CrossPet\custom-quota\`（持久化目录，CrossPet 升级不会删除）；
-2. 若尚无配置文件，自动生成 `%LOCALAPPDATA%\CrossPet\custom-quota.config.json` 模板；
-3. 在 CrossPet 的 `web\index.html` 与 `web\settings.html` 的 `</body>` 前各注入 1 行 `<script>` 标签（无 BOM UTF-8），不修改 `CrossPet.exe` 二进制。
+1. 将守护进程 `daemon/` 复制到 `%LOCALAPPDATA%\CrossPet\custom-quota\daemon\`（持久化目录，CrossPet 升级不会删除）；
+2. 将前端外挂 `custom-quota.js` 与 `custom-quota-settings.js` 复制到 `<CrossPet安装目录>\web\custom-quota\`（同源 `https://crosspet.app/`）；
+3. 若尚无配置文件，自动生成 `%LOCALAPPDATA%\CrossPet\custom-quota.config.json` 模板；
+4. 在 CrossPet 的 `web\index.html` 与 `web\settings.html` 的 `</body>` 前各注入 1 行 `<script>` 标签（无 BOM UTF-8），不修改 `CrossPet.exe` 二进制。
 
 ### 2. 配置自定义 API
 
@@ -111,9 +112,9 @@ node "%LOCALAPPDATA%\CrossPet\custom-quota\daemon\custom-quota-daemon.mjs" --wat
 
 ## 工作原理与安全性
 
-- **零额外本地端口**：CrossPet 原生将 `%LOCALAPPDATA%\CrossPet\` 映射为 `https://crosspet.data/` 并带 `Access-Control-Allow-Origin: https://crosspet.app`。守护进程将脱敏后的纯余额数字写入 `%LOCALAPPDATA%\CrossPet\state\custom-quota.json`，前端通过同源虚拟域名直接读取，零端口占用、零密钥暴露。
+- **零额外本地端口**：CrossPet 本体对 `https://crosspet.data/*` 仅放行角色图片（PNG/WebP），而 `https://crosspet.app/` 直接映射 `<CrossPet安装目录>\web\` 且无额外拦截。守护进程将脱敏后的纯余额数字写入 `%LOCALAPPDATA%\CrossPet\state\custom-quota.json` 并同步镜像到 `web\custom-quota\state.json`，前端通过同源相对路径直接读取，零端口占用、零 CORS、零密钥暴露。
 - **跨窗口开关实时同步**：`settings.html` 与 `index.html` 同属 `https://crosspet.app`，设置页拨动各 API 开关后通过 `localStorage` 秒级联动桌宠显隐。
-- **CrossPet 升级后恢复**：CrossPet 官方升级只会覆盖 `Programs\CrossPet\web\`，不会删除 `%LOCALAPPDATA%\CrossPet\` 中的配置与脚本；升级完成后重跑一次 `.\scripts\install.ps1` 即可恢复那 2 行 `<script>` 挂载。
+- **CrossPet 升级后恢复**：CrossPet 官方升级只会覆盖 `Programs\CrossPet\web\`，不会删除 `%LOCALAPPDATA%\CrossPet\` 中的配置与守护脚本；升级完成后重跑一次 `.\scripts\install.ps1` 即可自动恢复前端外挂与挂载行。
 
 ---
 

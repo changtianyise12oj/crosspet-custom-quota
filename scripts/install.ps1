@@ -32,14 +32,25 @@ if (-not (Test-Path -LiteralPath $indexHtml) -or -not (Test-Path -LiteralPath $s
   throw "CrossPet web files not found under: $webDir (use -CrossPetInstallDir to specify)"
 }
 
-$pluginDir = Join-Path $CrossPetDataDir "custom-quota"
-$daemonDst = Join-Path $pluginDir "daemon"
-New-Item -ItemType Directory -Force -Path $pluginDir, $daemonDst | Out-Null
+# 1. Persistent daemon files under %LOCALAPPDATA%\CrossPet\custom-quota\daemon
+$pluginDataDir = Join-Path $CrossPetDataDir "custom-quota"
+$daemonDst = Join-Path $pluginDataDir "daemon"
+New-Item -ItemType Directory -Force -Path $pluginDataDir, $daemonDst | Out-Null
 
-Copy-Item -LiteralPath (Join-Path $repoRoot "crosspet-web\custom-quota.js") (Join-Path $pluginDir "custom-quota.js") -Force
-Copy-Item -LiteralPath (Join-Path $repoRoot "crosspet-web\custom-quota-settings.js") (Join-Path $pluginDir "custom-quota-settings.js") -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "daemon\adapters.mjs") (Join-Path $daemonDst "adapters.mjs") -Force
 Copy-Item -LiteralPath (Join-Path $repoRoot "daemon\custom-quota-daemon.mjs") (Join-Path $daemonDst "custom-quota-daemon.mjs") -Force
+
+# 2. Same-origin web plugin files under <CrossPetInstallDir>\web\custom-quota\ (https://crosspet.app/)
+$webPluginDir = Join-Path $webDir "custom-quota"
+New-Item -ItemType Directory -Force -Path $webPluginDir | Out-Null
+Copy-Item -LiteralPath (Join-Path $repoRoot "crosspet-web\custom-quota.js") (Join-Path $webPluginDir "custom-quota.js") -Force
+Copy-Item -LiteralPath (Join-Path $repoRoot "crosspet-web\custom-quota-settings.js") (Join-Path $webPluginDir "custom-quota-settings.js") -Force
+
+# Mirror existing state/custom-quota.json if present so UI displays immediately
+$existingState = Join-Path $CrossPetDataDir "state\custom-quota.json"
+if (Test-Path -LiteralPath $existingState) {
+  Copy-Item -LiteralPath $existingState (Join-Path $webPluginDir "state.json") -Force
+}
 
 $cfgPath = Join-Path $CrossPetDataDir "custom-quota.config.json"
 if (-not (Test-Path -LiteralPath $cfgPath)) {
@@ -50,17 +61,29 @@ if (-not (Test-Path -LiteralPath $cfgPath)) {
 }
 
 $patches = @(
-  @{ File = $indexHtml;    Mark = 'custom-quota/custom-quota\.js';          Tag = '<script src="https://crosspet.data/custom-quota/custom-quota.js"></script>' },
-  @{ File = $settingsHtml; Mark = 'custom-quota/custom-quota-settings\.js'; Tag = '<script src="https://crosspet.data/custom-quota/custom-quota-settings.js"></script>' }
+  @{
+    File = $indexHtml
+    CleanOld = '(?m)^\s*<script\s+src="https://crosspet\.data/(custom-quota|relay-quota|relay-bridge)/[^"]+\.js"></script>\r?\n?'
+    Mark = 'src="custom-quota/custom-quota\.js"'
+    Tag = '<script src="custom-quota/custom-quota.js"></script>'
+  },
+  @{
+    File = $settingsHtml
+    CleanOld = '(?m)^\s*<script\s+src="https://crosspet\.data/(custom-quota|relay-quota|relay-bridge)/[^"]+\.js"></script>\r?\n?'
+    Mark = 'src="custom-quota/custom-quota-settings\.js"'
+    Tag = '<script src="custom-quota/custom-quota-settings.js"></script>'
+  }
 )
 
 foreach ($p in $patches) {
   $html = [System.IO.File]::ReadAllText($p.File, $utf8NoBom)
+  $html = [regex]::Replace($html, $p.CleanOld, '')
   if ($html -notmatch $p.Mark) {
     $patched = $html -replace '</body>', "$($p.Tag)`r`n</body>"
     [System.IO.File]::WriteAllText($p.File, $patched, $utf8NoBom)
     Write-Output "PATCHED=$($p.File)"
   } else {
+    [System.IO.File]::WriteAllText($p.File, $html, $utf8NoBom)
     Write-Output "ALREADY_PATCHED=$($p.File)"
   }
 }

@@ -26,8 +26,8 @@ if ([string]::IsNullOrWhiteSpace($CrossPetInstallDir)) {
 
 $webDir = Join-Path $CrossPetInstallDir "web"
 $targets = @(
-  @{ File = (Join-Path $webDir "index.html");    Pattern = '(?m)^\s*<script\s+src="https://crosspet\.data/custom-quota/custom-quota\.js"></script>\r?\n?' },
-  @{ File = (Join-Path $webDir "settings.html"); Pattern = '(?m)^\s*<script\s+src="https://crosspet\.data/custom-quota/custom-quota-settings\.js"></script>\r?\n?' }
+  @{ File = (Join-Path $webDir "index.html");    Pattern = '(?m)^\s*<script\s+src="(https://crosspet\.data/)?custom-quota/custom-quota\.js"></script>\r?\n?' },
+  @{ File = (Join-Path $webDir "settings.html"); Pattern = '(?m)^\s*<script\s+src="(https://crosspet\.data/)?custom-quota/custom-quota-settings\.js"></script>\r?\n?' }
 )
 
 foreach ($t in $targets) {
@@ -41,10 +41,11 @@ foreach ($t in $targets) {
   }
 }
 
-$pluginDir = Join-Path $CrossPetDataDir "custom-quota"
-if (Test-Path -LiteralPath $pluginDir) {
-  Remove-Item -LiteralPath $pluginDir -Recurse -Force
-  Write-Output "REMOVED_PLUGIN_DIR=$pluginDir"
+foreach ($dir in @((Join-Path $webDir "custom-quota"), (Join-Path $CrossPetDataDir "custom-quota"))) {
+  if (Test-Path -LiteralPath $dir) {
+    Remove-Item -LiteralPath $dir -Recurse -Force
+    Write-Output "REMOVED_DIR=$dir"
+  }
 }
 
 if ($RemoveConfig) {

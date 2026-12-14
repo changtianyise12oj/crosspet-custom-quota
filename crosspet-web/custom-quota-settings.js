@@ -5,9 +5,17 @@
   window.__crosspetCustomQuotaSettingsLoaded = true;
 
   const TOGGLE_PREFIX = "crosspet-custom-quota-enabled:";
-  const QUOTA_URL = "https://crosspet.data/state/custom-quota.json";
+  const QUOTA_URL = "custom-quota/state.json";
 
   let items = [];
+  let loadedOnce = false;
+
+  function showToast(msg) {
+    try {
+      if (typeof toast === "function") return toast(msg);
+      if (typeof window.toast === "function") return window.toast(msg);
+    } catch {}
+  }
 
   function isItemEnabled(id) {
     try {
@@ -31,6 +39,7 @@
         items = Array.isArray(q?.items) ? q.items : Array.isArray(q?.relays) ? q.relays : [];
       }
     } catch {}
+    loadedOnce = true;
     injectQuotaToggles();
   }
 
@@ -40,6 +49,21 @@
     if (!card) return;
 
     card.querySelectorAll(".custom-quota-setting-row").forEach((n) => n.remove());
+
+    if (items.length === 0) {
+      if (!loadedOnce) return;
+      const row = document.createElement("div");
+      row.className = "item custom-quota-setting-row";
+      const label = document.createElement("div");
+      label.className = "label";
+      label.textContent = "自定义 API 额度";
+      const sub = document.createElement("small");
+      sub.textContent = "已挂载插件，尚未收到查询结果：请配置 custom-quota.config.json 并运行一次守护进程";
+      label.appendChild(sub);
+      row.appendChild(label);
+      card.appendChild(row);
+      return;
+    }
 
     for (const item of items) {
       if (!item || !item.id) continue;
@@ -62,7 +86,7 @@
 
       const more = document.createElement("small");
       more.className = "more hidden";
-      more.textContent = "由 CrossPet Custom Quota 后台查询并写入 state/custom-quota.json，不消耗额度";
+      more.textContent = "由 CrossPet Custom Quota 后台查询并写入脱敏余额，不消耗额度";
 
       qBtn.onclick = () => {
         const open = more.classList.toggle("hidden") === false;
@@ -81,9 +105,7 @@
       input.checked = isItemEnabled(item.id);
       input.onchange = () => {
         setItemEnabled(item.id, input.checked);
-        if (typeof window.toast === "function") {
-          window.toast(input.checked ? `已开启 ${item.name || item.id} 余额显示` : `已关闭 ${item.name || item.id} 余额显示`);
-        }
+        showToast(input.checked ? `已开启 ${item.name || item.id} 余额显示` : `已关闭 ${item.name || item.id} 余额显示`);
       };
       const slider = document.createElement("span");
       sw.append(input, slider);
@@ -94,6 +116,7 @@
     }
   }
 
-  setTimeout(refreshState, 200);
+  injectQuotaToggles();
+  setTimeout(refreshState, 150);
   setInterval(refreshState, 15000);
 })();

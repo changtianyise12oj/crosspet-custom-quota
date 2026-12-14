@@ -1,10 +1,10 @@
 // CrossPet Custom Quota: 桌宠底栏自定义 API 额度渲染外挂
-// 读取 https://crosspet.data/state/custom-quota.json（由 custom-quota-daemon.mjs 写入），零端口、零密钥。
+// 同源读取 custom-quota/state.json（由 custom-quota-daemon.mjs 写入，经 https://crosspet.app/ 映射），零端口、零密钥。
 (function () {
   if (window.__crosspetCustomQuotaLoaded) return;
   window.__crosspetCustomQuotaLoaded = true;
 
-  const DATA_URL = "https://crosspet.data/state/custom-quota.json";
+  const DATA_URL = "custom-quota/state.json";
   const TOGGLE_PREFIX = "crosspet-custom-quota-enabled:";
   const POLL_MS = 15000;
   const STALE_SEC = 24 * 3600;
@@ -101,6 +101,6 @@
   });
 
   hookRenderQuota();
-  setTimeout(poll, 800);
+  setTimeout(poll, 500);
   setInterval(poll, POLL_MS);
 })();
